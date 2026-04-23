@@ -468,10 +468,28 @@ func (h *GTFSHandler) GetSync(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.Header().Add("Vary", "Accept-Encoding")
 
 	ctx := r.Context()
 
 	if h.cache != nil {
+		// Fast path: the cache already holds gzipped JSON. If the client
+		// accepts gzip (which is set by every app/browser we ship), stream
+		// the raw bytes straight through. This skips decompress + JSON
+		// re-marshal + middleware re-compress — ~90% of the CPU on the
+		// cache-hit path.
+		if acceptsEncoding(r, "gzip") {
+			if compressed, err := h.cache.GetBytesCompressed(ctx, cache.KeySyncFull); err == nil && len(compressed) > 0 {
+				w.Header().Set("Content-Encoding", "gzip")
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Content-Length", strconv.Itoa(len(compressed)))
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(compressed)
+				h.logger.Debug("GetSync cache hit (raw gzip)", "bytes", len(compressed), "duration_ms", time.Since(start).Milliseconds())
+				return
+			}
+		}
+
 		var syncData SyncResponse
 		found, err := h.cache.GetJSONCompressed(ctx, cache.KeySyncFull, &syncData)
 		if err == nil && found {

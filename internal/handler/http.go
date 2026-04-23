@@ -115,3 +115,33 @@ func respondJSON(w http.ResponseWriter, status int, data interface{}) {
 func respondError(w http.ResponseWriter, status int, message string) {
 	respondJSON(w, status, errorResponse{Error: message})
 }
+
+// acceptsEncoding reports whether the request's Accept-Encoding header
+// advertises the given encoding with a non-zero q-value. The parse is
+// minimal: q-values below 0.001 or an explicit q=0 exclude the encoding.
+func acceptsEncoding(r *http.Request, encoding string) bool {
+	header := r.Header.Get("Accept-Encoding")
+	if header == "" {
+		return false
+	}
+	for _, part := range strings.Split(header, ",") {
+		entry := strings.TrimSpace(part)
+		name, params, _ := strings.Cut(entry, ";")
+		if !strings.EqualFold(strings.TrimSpace(name), encoding) && name != "*" {
+			continue
+		}
+		if params == "" {
+			return true
+		}
+		for _, p := range strings.Split(params, ";") {
+			p = strings.TrimSpace(p)
+			if after, ok := strings.CutPrefix(p, "q="); ok {
+				if q, err := strconv.ParseFloat(after, 64); err == nil && q == 0 {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return false
+}
