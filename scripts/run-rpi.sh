@@ -22,4 +22,12 @@ set -a
 source "$ENV_FILE"
 set +a
 
+# Go runtime tuning for memory-constrained hosts (Raspberry Pi 3B+ has 1 GB RAM).
+# GOMEMLIMIT makes the GC pace itself against a soft ceiling instead of the
+# default behavior of waiting for the heap to double before collecting. GOGC=50
+# trades extra CPU for smaller live heap. Overridable from the environment.
+export GOGC="${GOGC:-50}"
+export GOMEMLIMIT="${GOMEMLIMIT:-500MiB}"
+export GODEBUG="${GODEBUG:-madvdontneed=1}"
+
 exec "$APP_BIN"

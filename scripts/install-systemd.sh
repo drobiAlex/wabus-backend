@@ -39,6 +39,9 @@ Type=simple
 User=$APP_USER
 WorkingDirectory=$APP_DIR
 Environment=GTFS_CACHE_DIR=$GTFS_CACHE_DIR
+Environment=GOGC=50
+Environment=GOMEMLIMIT=500MiB
+Environment=GODEBUG=madvdontneed=1
 ExecStartPre=/usr/bin/docker start redis
 ExecStartPre=/bin/sh -c "until [ \"$(/usr/bin/docker exec redis redis-cli --raw ping 2>/dev/null)\" = \"PONG\" ]; do sleep 1; done"
 ExecStart=$RUN_SCRIPT $ENV_FILE $BIN_PATH
