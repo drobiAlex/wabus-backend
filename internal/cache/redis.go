@@ -2,16 +2,27 @@ package cache
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
+	"sync"
 	"time"
 
+	"github.com/klauspost/compress/gzip"
 	"github.com/redis/go-redis/v9"
 )
+
+// gzipWriterPool reuses gzip writers across compress calls. klauspost's
+// gzip is a drop-in replacement for compress/gzip but ~2x faster on ARM
+// and avoids reallocating its internal state on every call.
+var gzipWriterPool = sync.Pool{
+	New: func() any {
+		w, _ := gzip.NewWriterLevel(io.Discard, gzip.DefaultCompression)
+		return w
+	},
+}
 
 type RedisCache struct {
 	client *redis.Client
@@ -149,15 +160,33 @@ func (c *RedisCache) DeletePattern(ctx context.Context, pattern string) error {
 	return iter.Err()
 }
 
+// SetBytesCompressed stores already-gzipped bytes verbatim. Use this
+// when the handler can write Content-Encoding: gzip and stream the
+// bytes to the client directly, avoiding a decompress+recompress round
+// trip on every request.
+func (c *RedisCache) SetBytesCompressed(ctx context.Context, key string, compressed []byte, ttl time.Duration) error {
+	return c.Set(ctx, key, compressed, ttl)
+}
+
+// GetBytesCompressed returns the raw compressed bytes stored at key
+// without decompressing. Pair with SetBytesCompressed.
+func (c *RedisCache) GetBytesCompressed(ctx context.Context, key string) ([]byte, error) {
+	return c.Get(ctx, key)
+}
+
 func gzipCompress(data []byte) ([]byte, error) {
 	var buf bytes.Buffer
-	gz := gzip.NewWriter(&buf)
+	gz := gzipWriterPool.Get().(*gzip.Writer)
+	gz.Reset(&buf)
 	if _, err := gz.Write(data); err != nil {
+		gzipWriterPool.Put(gz)
 		return nil, err
 	}
 	if err := gz.Close(); err != nil {
+		gzipWriterPool.Put(gz)
 		return nil, err
 	}
+	gzipWriterPool.Put(gz)
 	return buf.Bytes(), nil
 }
 
