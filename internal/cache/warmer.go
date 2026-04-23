@@ -9,6 +9,16 @@ import (
 	"wabus/internal/store"
 )
 
+// warmPaceEvery is how many stops the warmer processes before yielding.
+// Without pacing, cache warming on the Pi monopolizes CPU and Redis for
+// the full duration and starves the 10 s vehicle poll.
+const warmPaceEvery = 50
+
+// warmPauseDuration is the sleep inserted every warmPaceEvery stops.
+// Adds ~seconds to total warm time but lets the vehicle ingestor and
+// HTTP handlers make progress.
+const warmPauseDuration = 50 * time.Millisecond
+
 type CacheWarmer struct {
 	cache  *RedisCache
 	store  *store.GTFSStore
@@ -69,7 +79,11 @@ func (w *CacheWarmer) warmSchedules(ctx context.Context) error {
 	stops := w.store.GetAllStops()
 	warmed := 0
 
-	for _, stop := range stops {
+	for idx, stop := range stops {
+		if ctx.Err() != nil {
+			break
+		}
+
 		todaySchedule := w.store.GetStopScheduleForDate(stop.ID, today)
 		if len(todaySchedule) > 0 {
 			if err := w.cache.SetJSON(ctx, KeyScheduleToday(stop.ID), todaySchedule, w.ttl); err != nil {
@@ -87,6 +101,14 @@ func (w *CacheWarmer) warmSchedules(ctx context.Context) error {
 		}
 
 		warmed++
+
+		if (idx+1)%warmPaceEvery == 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(warmPauseDuration):
+			}
+		}
 	}
 
 	w.logger.Info("warmed schedules",
@@ -102,7 +124,11 @@ func (w *CacheWarmer) warmStopLines(ctx context.Context) error {
 	stops := w.store.GetAllStops()
 	warmed := 0
 
-	for _, stop := range stops {
+	for idx, stop := range stops {
+		if ctx.Err() != nil {
+			break
+		}
+
 		lines := w.store.GetStopLines(stop.ID)
 		if len(lines) > 0 {
 			if err := w.cache.SetJSON(ctx, KeyStopLines(stop.ID), lines, w.ttl); err != nil {
@@ -110,6 +136,14 @@ func (w *CacheWarmer) warmStopLines(ctx context.Context) error {
 				continue
 			}
 			warmed++
+		}
+
+		if (idx+1)%warmPaceEvery == 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(warmPauseDuration):
+			}
 		}
 	}
 
