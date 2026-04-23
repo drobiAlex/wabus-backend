@@ -3,6 +3,8 @@ package ingestor
 import (
 	"context"
 	"log/slog"
+	"runtime"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -20,6 +22,8 @@ type GTFSIngestor struct {
 
 	ready   bool
 	readyMu sync.RWMutex
+
+	lastFingerprint string
 }
 
 func NewGTFSIngestor(url string, store *store.GTFSStore, updateInterval time.Duration, logger *slog.Logger) *GTFSIngestor {
@@ -66,6 +70,21 @@ func (i *GTFSIngestor) update(ctx context.Context) {
 	fingerprint := gtfs.DataFingerprint(data)
 	i.logger.Info("GTFS fingerprint calculated", "sha256", fingerprint, "cache_dir", cacheDir)
 
+	if fingerprint == i.lastFingerprint && i.IsReady() {
+		i.logger.Info("GTFS fingerprint unchanged, skipping parse", "sha256", fingerprint)
+		return
+	}
+
+	// Releasing the previous dataset before decoding the new one keeps peak
+	// memory close to 1x instead of 2x on the Raspberry Pi's 1 GB of RAM.
+	if i.IsReady() {
+		i.logger.Info("releasing previous GTFS data before reparse")
+		i.setReady(false)
+		i.store.UpdateAll(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+		runtime.GC()
+		debug.FreeOSMemory()
+	}
+
 	parseStart := time.Now()
 	result, cachePath, cacheErr := gtfs.LoadParsedResult(cacheDir, fingerprint)
 	if cacheErr == nil {
@@ -87,6 +106,7 @@ func (i *GTFSIngestor) update(ctx context.Context) {
 	parseDuration := time.Since(parseStart)
 
 	i.store.UpdateAll(result.Routes, result.Shapes, result.Stops, result.RouteShapes, result.StopSchedules, result.StopLines, result.RouteStops, result.RouteTripTimes, result.Trips, result.Calendars, result.CalendarDates, result.ShapeDirections)
+	i.lastFingerprint = fingerprint
 
 	if !i.IsReady() {
 		i.setReady(true)
