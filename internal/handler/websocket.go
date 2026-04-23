@@ -54,6 +54,12 @@ type PongMessage struct {
 func (h *WSHandler) ServeWS(w http.ResponseWriter, r *http.Request) {
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		OriginPatterns: []string{"*"},
+		// permessage-deflate: snapshots and deltas are repetitive JSON, so
+		// compression ratios are 5-8x. NoContextTakeover is chosen over
+		// ContextTakeover because it uses a sync.Pool of flate.Writers
+		// (~1.2 MB shared) instead of one per connection — the Raspberry
+		// Pi cannot afford 1.2 MB per WS client.
+		CompressionMode: websocket.CompressionNoContextTakeover,
 	})
 	if err != nil {
 		h.logger.Error("websocket accept failed", "error", err)
