@@ -9,11 +9,24 @@ import (
 	"wabus/internal/domain"
 )
 
+// slowClientDropThreshold is the number of consecutive fanout broadcasts
+// a client may miss (because its send buffer is full) before the hub
+// unregisters it. At a 10 s poll interval this is ~1.5 minutes of the
+// client not draining, which on a 1 GB Pi otherwise turns into hundreds
+// of megabytes of buffered messages waiting for a client that will
+// likely never catch up.
+const slowClientDropThreshold = 10
+
 type Client struct {
 	ID    string
 	Send  chan []byte
 	tiles map[string]struct{}
 	mu    sync.RWMutex
+
+	// fullDrops counts consecutive fanout broadcasts where Send was full.
+	// Written and read only from the hub goroutine in fanoutDeltas, so
+	// no synchronization is needed.
+	fullDrops int
 }
 
 func NewClient(id string, bufferSize int) *Client {
@@ -181,6 +194,7 @@ func (h *Hub) fanoutDeltas(deltas []domain.VehicleDelta) {
 		}
 	}
 
+	var slow []*Client
 	for client, ds := range clientDeltas {
 		msg := buildDeltaMessage(ds)
 		data, err := json.Marshal(msg)
@@ -190,9 +204,27 @@ func (h *Hub) fanoutDeltas(deltas []domain.VehicleDelta) {
 
 		select {
 		case client.Send <- data:
+			client.fullDrops = 0
 		default:
-			h.logger.Debug("client send buffer full", "client_id", client.ID)
+			client.fullDrops++
+			if client.fullDrops >= slowClientDropThreshold {
+				slow = append(slow, client)
+			} else {
+				h.logger.Debug("client send buffer full", "client_id", client.ID, "consecutive_drops", client.fullDrops)
+			}
 		}
+	}
+
+	if len(slow) > 0 {
+		// Unregister must run outside the read lock held above; queue the
+		// clients through the hub's unregister channel instead of reaching
+		// directly into removeClient (which takes the write lock).
+		go func(clients []*Client) {
+			for _, c := range clients {
+				h.logger.Warn("dropping slow websocket client", "client_id", c.ID, "consecutive_drops", c.fullDrops)
+				h.Unregister(c)
+			}
+		}(slow)
 	}
 }
 
