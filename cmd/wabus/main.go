@@ -104,9 +104,9 @@ func main() {
 	mux.HandleFunc("GET /readyz", healthHandler.Readyz)
 	mux.HandleFunc("GET /stats", statsHandler.GetStats)
 
-	// Apply middleware chain: CORS -> Gzip -> RateLimit -> Handler
+	// Apply middleware chain: CORS -> Compression (br+gzip) -> RateLimit -> Handler
 	finalHandler := handler.CORSMiddleware(
-		handler.GzipMiddleware(
+		handler.CompressionMiddleware(
 			rateLimiter.Middleware(mux),
 		),
 	)
