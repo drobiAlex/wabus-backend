@@ -3,6 +3,7 @@ package warsawapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -58,14 +59,14 @@ func (c *Client) Fetch(ctx context.Context, vehicleType domain.VehicleType) ([]*
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
-		return nil, fmt.Errorf("creating request: %w", err)
+		return nil, redactURLError("creating request", err)
 	}
 	req.Header.Set("Cache-Control", "no-cache")
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("executing request: %w", err)
+		return nil, redactURLError("executing request", err)
 	}
 	defer resp.Body.Close()
 
@@ -88,6 +89,17 @@ func (c *Client) Fetch(ctx context.Context, vehicleType domain.VehicleType) ([]*
 	}
 
 	return c.toDomain(apiVehicles, vehicleType), nil
+}
+
+// redactURLError wraps err with msg, dropping the request URL (which carries
+// the API key in its query string) from any *url.Error. The inner cause is
+// still wrapped, so errors.Is checks keep working.
+func redactURLError(msg string, err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return fmt.Errorf("%s: %s: %w", msg, urlErr.Op, urlErr.Err)
+	}
+	return fmt.Errorf("%s: %w", msg, err)
 }
 
 func (c *Client) toDomain(apiVehicles []apiVehicle, vType domain.VehicleType) []*domain.Vehicle {

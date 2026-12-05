@@ -87,7 +87,7 @@ Warsaw API (10s poll)
 # Run stress test with vegeta:
 
 ```bash
-export BASE_URL=https://wabus-api.lokki.space &&
+export BASE_URL=https://api.wabus.online &&
 export REQ_PER_SEC=300 &&
 export DURATION=20s &&
 export TARGETS_COUNT=800 &&
