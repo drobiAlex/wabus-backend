@@ -54,12 +54,12 @@ type PongMessage struct {
 func (h *WSHandler) ServeWS(w http.ResponseWriter, r *http.Request) {
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		OriginPatterns: []string{"*"},
-		// permessage-deflate: snapshots and deltas are repetitive JSON, so
-		// compression ratios are 5-8x. NoContextTakeover is chosen over
-		// ContextTakeover because it uses a sync.Pool of flate.Writers
-		// (~1.2 MB shared) instead of one per connection — the Raspberry
-		// Pi cannot afford 1.2 MB per WS client.
-		CompressionMode: websocket.CompressionNoContextTakeover,
+		// permessage-deflate is disabled. iOS (URLSessionWebSocketTask) offers
+		// plain "permessage-deflate"; answering with client_no_context_takeover /
+		// server_no_context_takeover makes it drop the connection ~100 ms after
+		// the 101 (seen in production on 2026-12-05). Re-enable only after
+		// testing a mode against a real iPhone.
+		CompressionMode: websocket.CompressionDisabled,
 	})
 	if err != nil {
 		h.logger.Error("websocket accept failed", "error", err)
