@@ -45,6 +45,7 @@ GTFS_CACHE_DIR=.cache/gtfs ./scripts/run-rpi.sh
   - `?line=520` - Filter by line number
   - `?bbox=52.1,20.8,52.4,21.2` - Filter by bounding box (minLat,minLon,maxLat,maxLon)
 - `GET /v1/vehicles/{key}` - Get single vehicle
+- Vehicle JSON includes an optional `bearing` (degrees clockwise from north, 0-360, omitted until the vehicle has moved 15 m or more)
 - `GET /healthz` - Liveness check
 - `GET /readyz` - Readiness check
 

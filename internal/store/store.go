@@ -20,6 +20,10 @@ type Store struct {
 	byLine   map[string]map[string]struct{}
 	byType   map[domain.VehicleType]map[string]struct{}
 
+	// Bearing state, keyed by vehicle key. Guarded by mu.
+	rings    map[string]*posRing
+	bearings map[string]float64
+
 	staleAfter time.Duration
 }
 
@@ -29,6 +33,8 @@ func New(staleAfter time.Duration) *Store {
 		byTile:     make(map[string]map[string]struct{}),
 		byLine:     make(map[string]map[string]struct{}),
 		byType:     make(map[domain.VehicleType]map[string]struct{}),
+		rings:      make(map[string]*posRing),
+		bearings:   make(map[string]float64),
 		staleAfter: staleAfter,
 	}
 }
@@ -42,6 +48,8 @@ func (s *Store) Update(vehicles []*domain.Vehicle) []domain.VehicleDelta {
 
 	for _, v := range vehicles {
 		v.UpdatedAt = now
+
+		s.updateBearing(v)
 
 		existing, exists := s.vehicles[v.Key]
 		if !exists || hasChanged(existing, v) {
@@ -67,6 +75,32 @@ func (s *Store) Update(vehicles []*domain.Vehicle) []domain.VehicleDelta {
 	return deltas
 }
 
+// updateBearing records the incoming position and sets v.Bearing from the
+// remembered bearing, if any. Must be called with s.mu held for writing.
+// It only writes to the incoming vehicle v, never to an already stored one.
+func (s *Store) updateBearing(v *domain.Vehicle) {
+	ring, ok := s.rings[v.Key]
+	if !ok {
+		ring = &posRing{}
+		ring.push(v.Lat, v.Lon)
+		s.rings[v.Key] = ring
+	} else {
+		lastPt := ring.last()
+		if distanceMeters(lastPt.lat, lastPt.lon, v.Lat, v.Lon) >= minMoveMeters {
+			ring.push(v.Lat, v.Lon)
+			firstPt := ring.first()
+			newest := ring.last()
+			b := bearingDegrees(firstPt.lat, firstPt.lon, newest.lat, newest.lon)
+			s.bearings[v.Key] = roundBearing(b)
+		}
+	}
+
+	if b, found := s.bearings[v.Key]; found {
+		bCopy := b
+		v.Bearing = &bCopy
+	}
+}
+
 func (s *Store) PruneStale() []domain.VehicleDelta {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -83,6 +117,8 @@ func (s *Store) PruneStale() []domain.VehicleDelta {
 			})
 			s.removeFromAllIndices(v)
 			delete(s.vehicles, key)
+			delete(s.rings, key)
+			delete(s.bearings, key)
 		}
 	}
 
