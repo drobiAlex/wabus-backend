@@ -19,6 +19,7 @@ type GTFSIngestor struct {
 	updateInterval time.Duration
 	logger         *slog.Logger
 	onUpdate       func(context.Context)
+	onShapes       func(*store.ShapeIndex)
 
 	ready   bool
 	readyMu sync.RWMutex
@@ -81,6 +82,9 @@ func (i *GTFSIngestor) update(ctx context.Context) {
 		i.logger.Info("releasing previous GTFS data before reparse")
 		i.setReady(false)
 		i.store.UpdateAll(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+		if i.onShapes != nil {
+			i.onShapes(nil)
+		}
 		runtime.GC()
 		debug.FreeOSMemory()
 	}
@@ -107,6 +111,12 @@ func (i *GTFSIngestor) update(ctx context.Context) {
 
 	i.store.UpdateAll(result.Routes, result.Shapes, result.Stops, result.RouteShapes, result.StopSchedules, result.StopLines, result.RouteStops, result.RouteTripTimes, result.Trips, result.Calendars, result.CalendarDates, result.ShapeDirections)
 	i.lastFingerprint = fingerprint
+
+	if i.onShapes != nil {
+		shapeStart := time.Now()
+		i.onShapes(i.store.BuildShapeIndex())
+		i.logger.Info("route shape index built", "duration", time.Since(shapeStart))
+	}
 
 	if !i.IsReady() {
 		i.setReady(true)
@@ -138,6 +148,12 @@ func (i *GTFSIngestor) setReady(ready bool) {
 	i.readyMu.Lock()
 	defer i.readyMu.Unlock()
 	i.ready = ready
+}
+
+// SetOnShapes registers a callback that receives a fresh route-shape index
+// after every GTFS load (and nil when the previous data is released).
+func (i *GTFSIngestor) SetOnShapes(fn func(*store.ShapeIndex)) {
+	i.onShapes = fn
 }
 
 func (i *GTFSIngestor) SetOnUpdate(fn func(context.Context)) {

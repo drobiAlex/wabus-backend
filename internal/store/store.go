@@ -24,6 +24,10 @@ type Store struct {
 	rings    map[string]*posRing
 	bearings map[string]float64
 
+	// Route-following state, keyed by vehicle key. Guarded by mu.
+	shapes *ShapeIndex
+	tracks map[string]*routeTrack
+
 	staleAfter time.Duration
 }
 
@@ -35,6 +39,7 @@ func New(staleAfter time.Duration) *Store {
 		byType:     make(map[domain.VehicleType]map[string]struct{}),
 		rings:      make(map[string]*posRing),
 		bearings:   make(map[string]float64),
+		tracks:     make(map[string]*routeTrack),
 		staleAfter: staleAfter,
 	}
 }
@@ -50,6 +55,7 @@ func (s *Store) Update(vehicles []*domain.Vehicle) []domain.VehicleDelta {
 		v.UpdatedAt = now
 
 		s.updateBearing(v)
+		s.updateRoute(v)
 
 		existing, exists := s.vehicles[v.Key]
 		if !exists || hasChanged(existing, v) {
@@ -119,6 +125,7 @@ func (s *Store) PruneStale() []domain.VehicleDelta {
 			delete(s.vehicles, key)
 			delete(s.rings, key)
 			delete(s.bearings, key)
+			delete(s.tracks, key)
 		}
 	}
 

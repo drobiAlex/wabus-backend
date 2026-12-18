@@ -60,6 +60,7 @@ func main() {
 	var cacheWarmer *cache.CacheWarmer
 	if cfg.GTFSEnabled {
 		gtfsIng = ingestor.NewGTFSIngestor(cfg.GTFSURL, gtfsStore, cfg.GTFSUpdateInterval, logger)
+		gtfsIng.SetOnShapes(vehicleStore.SetShapeIndex)
 
 		if redisCache != nil {
 			cacheWarmer = cache.NewCacheWarmer(redisCache, gtfsStore, cfg.CacheTTL, logger)
