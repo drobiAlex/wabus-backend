@@ -33,7 +33,8 @@ type Vehicle struct {
 	Timestamp     time.Time   `json:"timestamp"`
 	TileID        string      `json:"tileId"`
 	UpdatedAt     time.Time   `json:"updatedAt"`
-	Bearing       *float64    `json:"bearing,omitempty"` // degrees clockwise from north, nil = unknown
+	Bearing       *float64    `json:"bearing,omitempty"`  // degrees clockwise from north, nil = unknown
+	Headsign      string      `json:"headsign,omitempty"` // destination of the route shape the vehicle follows; empty = unknown
 }
 
 // DeltaType indicates whether a vehicle was updated or removed

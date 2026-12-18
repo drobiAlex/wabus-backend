@@ -46,6 +46,7 @@ GTFS_CACHE_DIR=.cache/gtfs ./scripts/run-rpi.sh
   - `?bbox=52.1,20.8,52.4,21.2` - Filter by bounding box (minLat,minLon,maxLat,maxLon)
 - `GET /v1/vehicles/{key}` - Get single vehicle
 - Vehicle JSON includes an optional `bearing` (degrees clockwise from north, 0-360, omitted until the vehicle has moved 15 m or more)
+- When GTFS is loaded and the vehicle is confirmed to follow a route shape of its line, `bearing` is the direction of that shape at the vehicle's position and an optional `headsign` (most common trip headsign of that shape) is included. Otherwise `bearing` is the GPS-based value above and `headsign` is omitted
 - `GET /healthz` - Liveness check
 - `GET /readyz` - Readiness check
 

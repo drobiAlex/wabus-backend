@@ -425,3 +425,47 @@ func (s *GTFSStore) GetCalendarsAndDates() ([]*domain.Calendar, []*domain.Calend
 
 	return calendars, calendarDates
 }
+
+// BuildShapeIndex builds a route-shape index keyed by line (route short name)
+// for matching live vehicles to their direction of travel. The headsign of a
+// shape is the most common trip headsign among the trips that use it.
+func (s *GTFSStore) BuildShapeIndex() *ShapeIndex {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	counts := make(map[string]map[string]int)
+	for i := range s.trips {
+		t := &s.trips[i]
+		if t.ShapeID == "" || t.Headsign == "" {
+			continue
+		}
+		m := counts[t.ShapeID]
+		if m == nil {
+			m = make(map[string]int, 1)
+			counts[t.ShapeID] = m
+		}
+		m[t.Headsign]++
+	}
+
+	var inputs []ShapeInput
+	for routeID, shapeIDs := range s.routeShapes {
+		route, ok := s.routes[routeID]
+		if !ok || route.ShortName == "" {
+			continue
+		}
+		for _, shapeID := range shapeIDs {
+			shape, ok := s.shapes[shapeID]
+			if !ok {
+				continue
+			}
+			best, bestN := "", 0
+			for h, n := range counts[shapeID] {
+				if n > bestN || (n == bestN && h < best) {
+					best, bestN = h, n
+				}
+			}
+			inputs = append(inputs, ShapeInput{Line: route.ShortName, ID: shapeID, Headsign: best, Points: shape.Points})
+		}
+	}
+	return NewShapeIndex(inputs)
+}
